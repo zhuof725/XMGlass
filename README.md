@@ -81,7 +81,23 @@
 
 ---
 
-## 构建
+## 已经编译好的 IPA
+
+GitHub Actions 用 macOS runner（实测 Xcode 26.6 / iPhoneOS 26.5 SDK）编译通过：
+
+- 仓库：<https://github.com/zhuof725/XMGlass>
+- Actions → 最新一次 **Build unsigned IPA** → Artifacts → `XMGlass-unsigned-ipa`
+
+产物是**未签名**包（`CODE_SIGNING_ALLOWED=NO`），必须用 AltStore / SideStore / Sideloadly 重签后才能装。
+
+安装要点：
+
+- **必须保留 App Group 能力。** 签名工具如果丢掉 entitlements，「诊断」页会显示 `no-app-group`，
+  整个方案直接失效——这是唯一的硬门槛。
+- 免费 Apple ID 的 profile 是否带 App Groups 取决于签名工具；带不上就换付费账号。
+- 装好后先点「诊断 → 检测沙盒能力」，`handle >= 0` 才算这条路通。
+
+## 本地构建
 
 依赖 macOS + Xcode 26+（本工程没有在真机上编译过，见下「状态」）。
 
@@ -148,10 +164,9 @@ XMGlass/
 
 ## 状态与限制（重要）
 
-- **本工程没有在真机上编译和运行过。** 它是在 Linux 环境里按 WCDuoGlass 的接口和 iOS 26/27 的
-  公开行为写的，首次 `xcodegen generate` / `xcodebuild` 可能需要修一两处编译错误（最可能是 Swift 与
-  ObjC 的 nullability 桥接、或 `listKeysInFile:` 的 Swift 导入名）。代码结构是照着能跑的样子写的，
-  但没有 Xcode 就没法替你验证。
+- **已通过 GitHub Actions 的 Xcode 26.6 编译（Release，arm64），但还没有在真机上运行验证。**
+  编译期问题（Swift 桥接、ObjC 类型）已经修完；运行期是否能在你的设备上拿到沙盒扩展，
+  要看 iOS 版本和签名时保留的 App Group。
 - **喜马拉雅是否有对应开关，目前没有任何证据。** 扫描结果会直接告诉你答案；工具不会为了「看起来能用」
   预置一个假 key。
 - **只改已存在的键，不插入新键。** 如果某个开关只存在于服务端、本地压根没有这条记录，
