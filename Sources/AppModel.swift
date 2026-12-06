@@ -168,29 +168,10 @@ final class AppModel: ObservableObject {
                                                  maxFiles: 1500,
                                                  budget: 400_000,
                                                  timeout: 55)
-            let mapped: [FileInfo] = result.files.map { file in
-                let hits: [HitInfo] = file.hits.map { hit in
-                    HitInfo(id: "\(hit.filePath)#\(hit.keyPath)#\(hit.offset)",
-                            keyPath: hit.keyPath,
-                            valueText: hit.valueText,
-                            valueKind: hit.valueKind,
-                            level: hit.level.rawValue,
-                            offset: hit.offset,
-                            context: hit.context,
-                            editable: hit.editable,
-                            filePath: hit.filePath,
-                            fileName: hit.fileName)
-                }
-                return FileInfo(id: file.path,
-                                path: file.path,
-                                name: file.name,
-                                size: file.size,
-                                modified: file.modified,
-                                level: file.level.rawValue,
-                                isPreferences: file.isPreferences,
-                                note: file.note,
-                                totalKeys: Int(file.totalKeys),
-                                hits: hits)
+            let rawFiles = result.files as NSArray
+            let mapped: [FileInfo] = rawFiles.compactMap { item in
+                guard let file = item as? XMFileReport else { return nil }
+                return makeFileInfo(file)
             }
             return (mapped, result.log)
         }.value
@@ -209,25 +190,12 @@ final class AppModel: ObservableObject {
         ensureToken()
         keySearchBusy = true
         let infos = await Task.detached(priority: .userInitiated) { () -> [HitInfo] in
-            let hits = XMScanner.findKey(key, inDirectory: container)
-            return hits.map { AppModel.makeHit($0) }
+            let raw = XMScanner.findKey(key, inDirectory: container) as NSArray
+            return raw.compactMap { $0 as? XMHit }.map(makeHitInfo)
         }.value
         keySearchBusy = false
         keySearchResults = infos
         appendLog("按 key「\(key)」查找：\(infos.count) 条命中")
-    }
-
-    nonisolated static func makeHit(_ hit: XMHit) -> HitInfo {
-        HitInfo(id: "\(hit.filePath)#\(hit.keyPath)#\(hit.offset)",
-                keyPath: hit.keyPath,
-                valueText: hit.valueText,
-                valueKind: hit.valueKind,
-                level: hit.level.rawValue,
-                offset: hit.offset,
-                context: hit.context,
-                editable: hit.editable,
-                filePath: hit.filePath,
-                fileName: hit.fileName)
     }
 
     // MARK: 改写
@@ -305,26 +273,28 @@ final class AppModel: ObservableObject {
     // MARK: 备份
 
     func refreshBackups() {
-        let mapped: [BackupInfo] = XMPatch.listBackups().map { entry in
-            BackupInfo(id: entry.name, name: entry.name,
-                       originalPath: entry.originalPath, note: entry.note,
-                       size: entry.size, date: entry.date)
+        let raw = XMPatch.listBackups() as NSArray
+        let mapped: [BackupInfo] = raw.compactMap { item in
+            guard let entry = item as? XMBackupEntry else { return nil }
+            return BackupInfo(id: entry.name, name: entry.name,
+                              originalPath: entry.originalPath, note: entry.note,
+                              size: entry.size, date: entry.date)
         }
         backups = mapped
     }
 
     func restore(_ backup: BackupInfo) {
-        let entries = XMPatch.listBackups()
+        let entries = (XMPatch.listBackups() as NSArray).compactMap { $0 as? XMBackupEntry }
         guard let entry = entries.first(where: { $0.name == backup.name }) else { return }
         var diag: NSString?
-        let ok = XMPatch.restoreEntry(entry, diagnostic: &diag)
+        let ok = XMPatch.restore(entry, diagnostic: &diag)
         appendLog(diag?.description ?? (ok ? "还原完成" : "还原失败"))
     }
 
     func deleteBackup(_ backup: BackupInfo) {
-        let entries = XMPatch.listBackups()
+        let entries = (XMPatch.listBackups() as NSArray).compactMap { $0 as? XMBackupEntry }
         guard let entry = entries.first(where: { $0.name == backup.name }) else { return }
-        _ = XMPatch.deleteEntry(entry)
+        _ = XMPatch.delete(entry)
         refreshBackups()
     }
 
@@ -370,14 +340,8 @@ final class AppModel: ObservableObject {
     }
 
     func allKeys(in file: FileInfo) -> [HitInfo] {
-        let hits = XMScanner.listKeys(inFile: file.path, collectAll: true)
-        return hits.map { hit in
-            HitInfo(id: "\(file.path)#\(hit.keyPath)#\(hit.offset)",
-                    keyPath: hit.keyPath, valueText: hit.valueText,
-                    valueKind: hit.valueKind, level: hit.level.rawValue,
-                    offset: hit.offset, context: hit.context,
-                    editable: hit.editable, filePath: file.path, fileName: file.name)
-        }
+        let raw = XMScanner.listKeys(inFile: file.path, collectAll: true) as NSArray
+        return raw.compactMap { $0 as? XMHit }.map(makeHitInfo)
     }
 
     func appendLog(_ text: String) {
@@ -411,4 +375,35 @@ final class AppModel: ObservableObject {
             grantedPath = nil
         }
     }
+}
+
+
+// MARK: - ObjC → Swift 值转换（非隔离，可在后台线程调用）
+
+private func makeHitInfo(_ hit: XMHit) -> HitInfo {
+    HitInfo(id: "\(hit.filePath)#\(hit.keyPath)#\(hit.offset)",
+            keyPath: hit.keyPath,
+            valueText: hit.valueText,
+            valueKind: hit.valueKind,
+            level: hit.level.rawValue,
+            offset: hit.offset,
+            context: hit.context,
+            editable: hit.editable,
+            filePath: hit.filePath,
+            fileName: hit.fileName)
+}
+
+private func makeFileInfo(_ file: XMFileReport) -> FileInfo {
+    let rawHits = file.hits as NSArray
+    let hits = rawHits.compactMap { $0 as? XMHit }.map(makeHitInfo)
+    return FileInfo(id: file.path,
+                    path: file.path,
+                    name: file.name,
+                    size: file.size,
+                    modified: file.modified,
+                    level: file.level.rawValue,
+                    isPreferences: file.isPreferences,
+                    note: file.note,
+                    totalKeys: Int(file.totalKeys),
+                    hits: hits)
 }
