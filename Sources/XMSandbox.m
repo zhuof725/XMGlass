@@ -315,7 +315,7 @@ void XMWalk(NSString *root,
             void (^visitor)(NSString *, NSString *, BOOL, int, BOOL *, BOOL *)) {
     if (!stats) return;
     XMWalkStats local = *stats;
-    local.budget = budget;
+    NSUInteger remaining = budget;
     NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + timeout;
 
     // 用显式栈而不是递归，深度上限只是防环，不再是安全边界。
@@ -336,8 +336,8 @@ void XMWalk(NSString *root,
         while ((entry = readdir(d)) != NULL) {
             const char *raw = entry->d_name;
             if (raw[0] == '.' && (raw[1] == '\0' || (raw[1] == '.' && raw[2] == '\0'))) continue;
-            if (local.budget == 0) { local.budgetHit = YES; break; }
-            local.budget--;
+            if (remaining == 0) { local.budgetHit = YES; break; }
+            remaining--;
             local.visited++;
             if ((local.visited & 1023) == 0 && NSProcessInfo.processInfo.systemUptime > deadline) {
                 local.timedOut = YES;
